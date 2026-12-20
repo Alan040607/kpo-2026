@@ -1,0 +1,7 @@
+**
+!requirements*.txt
+!common/
+!orders/
+!payments/
+!tests/
+**/__pycache__/
