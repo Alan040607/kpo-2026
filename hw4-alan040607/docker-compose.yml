@@ -1,0 +1,127 @@
+x-orders: &orders
+  build:
+    context: .
+    target: orders
+  environment:
+    DATABASE_URL: &orders-db postgresql://orders_user:orders_pass@postgres/orders
+    AMQP_URL: &broker amqp://market:market_pass@rabbitmq:5672/%2F
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+x-payments: &payments
+  build:
+    context: .
+    target: payments
+  environment:
+    DATABASE_URL: &payments-db postgresql://payments_user:payments_pass@postgres/payments
+    AMQP_URL: *broker
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: local_admin
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - ./orders/schema.sql:/schemas/orders.sql:ro
+      - ./payments/schema.sql:/schemas/payments.sql:ro
+      - ./common/outbox.sql:/schemas/outbox.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  rabbitmq:
+    image: rabbitmq:4.1-alpine
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: market
+      RABBITMQ_DEFAULT_PASS: market_pass
+    volumes:
+      - rabbitdata:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 8s
+      retries: 30
+
+  orders:
+    <<: *orders
+    ports:
+      - "127.0.0.1:8081:8081"
+    healthcheck: &api-health
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/orders/health')"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+
+  payments:
+    <<: *payments
+    ports:
+      - "127.0.0.1:8082:8082"
+    healthcheck:
+      <<: *api-health
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8082/accounts/health')"]
+
+  orders-worker:
+    <<: *orders
+    command: python -m orders.worker
+    restart: on-failure
+    depends_on: &worker-dependencies
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  payments-worker:
+    <<: *payments
+    command: python -m payments.worker
+    restart: on-failure
+    depends_on: *worker-dependencies
+
+  gateway:
+    image: nginx:1.28-alpine
+    ports:
+      - "127.0.0.1:8080:80"
+    volumes:
+      - ./gateway/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      orders:
+        condition: service_healthy
+      payments:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/orders/health && wget -qO- http://127.0.0.1/accounts/health"]
+      interval: 5s
+      timeout: 4s
+      retries: 15
+
+  tests:
+    profiles: ["test"]
+    build:
+      context: .
+      target: tests
+    environment:
+      BASE_URL: http://gateway
+      ORDERS_URL: http://orders:8081
+      PAYMENTS_URL: http://payments:8082
+      ORDERS_DB: *orders-db
+      PAYMENTS_DB: *payments-db
+      AMQP_URL: *broker
+    depends_on:
+      gateway:
+        condition: service_healthy
+      orders-worker:
+        condition: service_started
+      payments-worker:
+        condition: service_started
+
+volumes:
+  pgdata:
+  rabbitdata:
