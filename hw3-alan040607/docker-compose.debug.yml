@@ -1,0 +1,8 @@
+# Optional local access to the internal services' Swagger pages.
+services:
+  store:
+    ports:
+      - "127.0.0.1:8001:8000"
+  analysis:
+    ports:
+      - "127.0.0.1:8002:8000"

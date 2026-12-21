@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ assignment_id }} — ВышBuild</title><link rel="stylesheet" href="/static/style.css"></head>
+<body><main><a href="/">← Загрузить работу</a><p class="eyebrow">СВОДКА ПРЕПОДАВАТЕЛЯ</p><h1>{{ assignment_id }}<span>Результаты статической проверки</span></h1>
+<div class="metrics"><div>Всего<strong>{{ summary.total }}</strong></div><div>Пройдено<strong>{{ summary.passed }}</strong></div><div>Не пройдено<strong>{{ summary.failed }}</strong></div><div>Сбои<strong>{{ summary.error }}</strong></div><div>В работе<strong>{{ summary.processing }}</strong></div></div>
+{% for warning in warnings %}<p class="warning">{{ warning }}. Ниже показаны сохранённые состояния сдач; подробности временно недоступны.</p>{% endfor %}
+{% set labels = {'passed':'Пройдена', 'failed':'Не пройдена', 'error':'Технический сбой', 'processing':'В работе'} %}
+{% for item in submissions %}<section><div class="row"><h2>{{ item.student }}</h2><span class="badge {{ item.status }}">{{ labels[item.status] }}</span></div><p class="muted">{{ item.created_at }} · UTC<br>Сдача: {{ item.id }}</p>
+{% if item.error_message %}<p class="warning">{{ item.error_message }}</p>{% endif %}
+{% if item.report_error %}<p class="warning">{{ item.report_error }}</p>{% endif %}
+{% if item.report %}<details><summary>Результаты проверок</summary><ul>{% for check in item.report.checks %}<li><strong>{{ '✓' if check.passed else '✕' }} {{ check.name }}</strong><p>{{ check.message }}</p></li>{% endfor %}</ul></details>{% endif %}
+{% if item.artifact_id %}<p><a href="/artifacts/{{ item.artifact_id }}">Скачать исходный файл</a></p>{% endif %}</section>
+{% else %}<section><h2>Пока нет сдач</h2><p>Загрузите первую работу для этого задания.</p></section>{% endfor %}
+<footer>Успех означает прохождение эвристики, а не гарантию запуска. <a href="/docs">API</a></footer></main></body></html>
